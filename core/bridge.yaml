@@ -1,0 +1,52 @@
+﻿# ============================================================================
+#  Mullvad Smart Router — 桥实例 A（bridge · 内核态 WireGuard 直出 + 网卡强绑定）
+#  原理：
+#    1) core\mihomo-bridge.exe 不在 Mullvad 拆分隧道排除名单内，流量天然走内核 WireGuard；
+#    2) 显式绑定 interface-name: Mullvad（全局 + MULLVAD-WG 出站），断线/停服时 fail-closed
+#       不会漏到物理 WLAN；
+#    3) 独立内建 DNS（listen: ""，仅向 10.64.0.1 解析，绝不读系统 DNS 127.0.0.1 避免自环）；
+#    4) 彻底绕过 10.64.0.1:1080 用户态 SOCKS5 的 3-RTT 排队与 Mihomo 5s 拨号硬超时。
+#  注：旧版 10.64.0.1:1080 SOCKS5 配置已保留在 core\bridge-socks.yaml 备用。
+# ============================================================================
+
+mixed-port: 17891
+bind-address: 127.0.0.1
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+tcp-concurrent: false
+geodata-mode: false
+geo-auto-update: false
+interface-name: Mullvad
+
+profile:
+  store-selected: false
+
+dns:
+  enable: true
+  listen: ""
+  ipv6: false
+  enhanced-mode: normal
+  use-hosts: false
+  use-system-hosts: false
+  respect-rules: false
+  default-nameserver:
+    - 10.64.0.1
+  nameserver:
+    - 10.64.0.1
+    - tcp://10.64.0.1
+  direct-nameserver:
+    - 10.64.0.1
+    - tcp://10.64.0.1
+  direct-nameserver-follow-policy: false
+
+proxies:
+  - name: MULLVAD-WG
+    type: direct
+    interface-name: Mullvad
+    udp: false
+
+rules:
+  - NETWORK,UDP,REJECT
+  - MATCH,MULLVAD-WG

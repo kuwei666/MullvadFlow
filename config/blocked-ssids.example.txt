@@ -1,0 +1,7 @@
+# 禁用分流的 Wi-Fi SSID 名单（可选）
+# 如需在特定校园网/公司内网自动禁止启动代理与 VPN，请将本文件复制为：
+#   config\blocked-ssids.txt
+# 每行填写一个 SSID 关键字（不区分大小写，支持子串匹配），以 # 开头的行为注释。
+# 示例：
+#   MyCampusWiFi
+#   CorpInternal

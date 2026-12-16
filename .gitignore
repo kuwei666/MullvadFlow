@@ -1,0 +1,29 @@
+# Runtime logs & state
+logs/
+state/
+app/*.log
+app/ui-action.txt
+
+# Downloaded third-party binaries & geo databases (fetched by Setup-Core.ps1)
+core/*.exe
+core/*.dll
+core/*.dat
+core/*.mmdb
+core/cache.db*
+core/data-bridge/
+
+# Locally compiled outputs (built by Build-App.ps1)
+app/*.exe
+app/*.bak*
+lib/*.dll
+
+# User-specific lists & configs
+cn-apps.txt
+config/blocked-ssids.txt
+
+# Temp & OS files
+*.tmp
+*.dmp
+*.etl
+.DS_Store
+Thumbs.db

@@ -1,0 +1,9 @@
+# 国内直连软件清单示例（用于 Mullvad 客户端 Split Tunneling 排除）
+# 推荐直接运行根目录下的 .\Get-CnAppList.ps1 自动扫描本机已安装的国内软件并生成 cn-apps.txt，
+# 随后执行 .\Start-MullvadSmart.ps1 -ExcludeCnApps 即可一键写入 Mullvad 排除名单。
+#
+# 示例格式（每行一个实际存在的 .exe 完整路径）：
+# C:\Program Files\Tencent\Weixin\Weixin.exe
+# C:\Program Files\Tencent\QQNT\QQ.exe
+# C:\Program Files\NetEase\CloudMusic\cloudmusic.exe
+# C:\Users\<YourUser>\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe

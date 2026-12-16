@@ -1,0 +1,174 @@
+# ============================================================================
+#  Mullvad Smart Router — 主实例 B（rules）
+#  国内 → DIRECT（真·直连，走物理网卡）
+#  国外 → PROXY → 127.0.0.1:17891（桥实例 A）→ interface-name: Mullvad 内核态 WireGuard 直出
+#
+#  前置条件：
+#    1) Mullvad 客户端已 Connected（推荐 Shadowsocks 混淆，避免 QUIC/MASQUE 分片黑洞）
+#    2) core\mihomo.exe 已加入 Mullvad 拆分隧道排除名单（脚本自动保证）
+#    3) core\mihomo-bridge.exe 未被排除（脚本自动保证）
+# ============================================================================
+
+mixed-port: 7890
+bind-address: 127.0.0.1
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+unified-delay: true
+tcp-concurrent: false
+
+# external-controller 已默认关闭（避免本机无鉴权 9090 控制端口暴露）
+# external-controller: 127.0.0.1:9090
+
+tun:
+  enable: false
+
+# 嗅探：客户端把域名解析成 IP 再连时，从 TLS SNI / HTTP Host 还原真实域名
+sniffer:
+  enable: true
+  force-dns-mapping: true
+  parse-pure-ip: true
+  override-destination: true
+  sniff:
+    HTTP:
+      ports: [80, 8080, 8880]
+    TLS:
+      ports: [443, 8443]
+  skip-domain:
+    - "Mijia Cloud"
+    - "+.qq.com"
+    - "+.wechat.com"
+    - "+.weixin.qq.com"
+
+geodata-mode: true
+geo-auto-update: false
+geox-url:
+  geoip: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"
+  geosite: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"
+  mmdb: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"
+
+profile:
+  store-selected: false
+
+dns:
+  enable: true
+  listen: 127.0.0.1:53
+  ipv6: false
+  enhanced-mode: normal
+  use-hosts: true
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - https://1.1.1.1/dns-query#PROXY
+    - https://8.8.8.8/dns-query#PROXY
+  nameserver-policy:
+    "+.mullvad.net,+.openai.com,+.chatgpt.com,+.oaistatic.com,+.oaiusercontent.com,+.oaistatsig.com,+.openaimerge.com,+.workos.com,+.workoscdn.com,challenges.cloudflare.com,+.anthropic.com,+.claude.ai,+.antigravity.google,+.googleapis.com,+.google.com,+.gstatic.com,+.googleusercontent.com,+.github.com,+.githubusercontent.com":
+      - https://1.1.1.1/dns-query#PROXY
+      - https://8.8.8.8/dns-query#PROXY
+    "+.msftconnecttest.com,+.msftncsi.com,+.deepseek.com,+.deepseeksvc.com,cn.bing.com,+.cn":
+      - https://223.5.5.5/dns-query
+      - https://120.53.53.53/dns-query
+    "geosite:cn,private":
+      - https://223.5.5.5/dns-query
+      - https://120.53.53.53/dns-query
+    "geosite:geolocation-!cn":
+      - https://1.1.1.1/dns-query#PROXY
+      - https://8.8.8.8/dns-query#PROXY
+
+proxies:
+  - name: MULLVAD
+    type: socks5
+    server: 127.0.0.1
+    port: 17891
+    udp: false
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - MULLVAD
+
+rules:
+  # ---------- 显式拦截经代理入口进入的 UDP（防止 udp:false 时内核隐式回落 DIRECT 泄漏） ----------
+  - NETWORK,UDP,REJECT
+
+  # ---------- Mullvad 内部网关（如经代理访问） ----------
+  - IP-CIDR,10.64.0.1/32,PROXY,no-resolve
+
+  # ---------- 本机 / 内网 / Tailscale：永远直连 ----------
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - IP-CIDR6,::1/128,DIRECT,no-resolve
+  - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+  - IP-CIDR6,fe80::/10,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,lan,DIRECT
+  - DOMAIN-SUFFIX,local,DIRECT
+  - GEOSITE,private,DIRECT
+
+  # ---------- Windows 连通性探测与国内 AI：永远直连 ----------
+  - DOMAIN-SUFFIX,msftconnecttest.com,DIRECT
+  - DOMAIN-SUFFIX,msftncsi.com,DIRECT
+  - DOMAIN-SUFFIX,deepseek.com,DIRECT
+  - DOMAIN-SUFFIX,deepseeksvc.com,DIRECT
+
+  # ---------- Mullvad & 境外 AI / 开发核心服务（置于 GEOSITE,cn 之前防子域拆散） ----------
+  - DOMAIN-SUFFIX,mullvad.net,PROXY
+  - DOMAIN-SUFFIX,openai.com,PROXY
+  - DOMAIN-SUFFIX,chatgpt.com,PROXY
+  - DOMAIN-SUFFIX,oaistatic.com,PROXY
+  - DOMAIN-SUFFIX,oaiusercontent.com,PROXY
+  - DOMAIN-SUFFIX,oaistatsig.com,PROXY
+  - DOMAIN-SUFFIX,openaimerge.com,PROXY
+  - DOMAIN-SUFFIX,workos.com,PROXY
+  - DOMAIN-SUFFIX,workoscdn.com,PROXY
+  - DOMAIN,challenges.cloudflare.com,PROXY
+  - DOMAIN-SUFFIX,anthropic.com,PROXY
+  - DOMAIN-SUFFIX,claude.ai,PROXY
+  - DOMAIN-SUFFIX,antigravity.google,PROXY
+  - DOMAIN,aicode.googleapis.com,PROXY
+  - DOMAIN,daily-cloudcode-pa.googleapis.com,PROXY
+  - DOMAIN,cloudcode-pa.googleapis.com,PROXY
+  - DOMAIN,generativelanguage.googleapis.com,PROXY
+  - DOMAIN,oauth2.googleapis.com,PROXY
+  - DOMAIN,accounts.google.com,PROXY
+  - DOMAIN-SUFFIX,googleapis.com,PROXY
+  - DOMAIN-SUFFIX,google.com,PROXY
+  - DOMAIN-SUFFIX,gstatic.com,PROXY
+  - DOMAIN-SUFFIX,googleusercontent.com,PROXY
+  - DOMAIN-SUFFIX,github.com,PROXY
+  - DOMAIN-SUFFIX,githubusercontent.com,PROXY
+
+  # ---------- 国内：直连 ----------
+  - GEOSITE,cn,DIRECT
+  - DOMAIN-SUFFIX,cn,DIRECT
+  - DOMAIN-SUFFIX,baidu.com,DIRECT
+  - DOMAIN-SUFFIX,qq.com,DIRECT
+  - DOMAIN-SUFFIX,gtimg.com,DIRECT
+  - DOMAIN-SUFFIX,wechat.com,DIRECT
+  - DOMAIN-SUFFIX,weixin.qq.com,DIRECT
+  - DOMAIN-SUFFIX,aliyun.com,DIRECT
+  - DOMAIN-SUFFIX,aliyuncs.com,DIRECT
+  - DOMAIN-SUFFIX,taobao.com,DIRECT
+  - DOMAIN-SUFFIX,tmall.com,DIRECT
+  - DOMAIN-SUFFIX,jd.com,DIRECT
+  - DOMAIN-SUFFIX,163.com,DIRECT
+  - DOMAIN-SUFFIX,126.com,DIRECT
+  - DOMAIN-SUFFIX,bilibili.com,DIRECT
+  - DOMAIN-SUFFIX,bilivideo.com,DIRECT
+  - DOMAIN-SUFFIX,hdslb.com,DIRECT
+  - DOMAIN-SUFFIX,zhihu.com,DIRECT
+  - DOMAIN-SUFFIX,zhimg.com,DIRECT
+  - DOMAIN-SUFFIX,csdn.net,DIRECT
+  - DOMAIN-SUFFIX,gitee.com,DIRECT
+  - DOMAIN,cn.bing.com,DIRECT
+
+  # ---------- 其余境外：全走 Mullvad ----------
+  - GEOSITE,geolocation-!cn,PROXY
+  - GEOIP,CN,DIRECT
+  - MATCH,PROXY
