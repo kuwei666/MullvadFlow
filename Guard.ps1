@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
-# Mullvad 智能分流 · 守夜人 v6.4
-# 每 30 秒巡检：代理死了关代理、Mullvad 断了还原 DNS、内核真死了重新拉起。
+# Mullvad 智能分流 · 守夜人 v6.5
+# 每 30 秒巡检：代理死了关代理、Mullvad 断了还原 DNS、内核真死了重新拉起、慢/堵中继连续异常自动换节点。
 # 停止请求每秒都看：state\guard.stop（正式）与 state\watch.stop（旧，兼容过渡）；标记由启动脚本在显式启动时清理。
 # 自愈与启动/停止共用同一把互斥锁（Local\MullvadSmart-<目录哈希>），拿到锁后先复查停止标记再动手。
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -167,6 +167,61 @@ function Test-MullvadExit {
     } finally { if ($client) { $client.Dispose() } }
 }
 
+# 单端点传输层探测：仅读响应头；任何 HTTP 状态码（含 401/403/429/5xx）均视为链路可达，避免把上游过载误判为中继故障。
+function Test-EndpointTransport {
+    param([string]$Url, [string]$ProxyUrl = 'http://127.0.0.1:7890', [int]$TimeoutSec = 6)
+    $client = $null
+    $response = $null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        [void][Reflection.Assembly]::Load('System.Net.Http, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
+        $handler = New-Object System.Net.Http.HttpClientHandler
+        $handler.Proxy = New-Object Net.WebProxy($ProxyUrl, $false)
+        $handler.UseProxy = $true
+        $handler.AllowAutoRedirect = $false
+        $client = New-Object System.Net.Http.HttpClient($handler)
+        $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+        $reqTask = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
+        while (-not $reqTask.Wait(500)) {
+            if (Test-StopRequested) {
+                try { $client.CancelPendingRequests() } catch { }
+                return @{ Reachable = $false; Code = 0; ElapsedMs = [int]$sw.ElapsedMilliseconds; Detail = '收到停止请求'; Aborted = $true }
+            }
+        }
+        $response = $reqTask.GetAwaiter().GetResult()
+        $code = [int]$response.StatusCode
+        return @{ Reachable = $true; Code = $code; ElapsedMs = [int]$sw.ElapsedMilliseconds; Detail = "HTTP $code"; Aborted = $false }
+    } catch {
+        return @{ Reachable = $false; Code = 0; ElapsedMs = [int]$sw.ElapsedMilliseconds; Detail = $_.Exception.GetBaseException().Message; Aborted = $false }
+    } finally {
+        if ($response) { $response.Dispose() }
+        if ($client) { $client.Dispose() }
+    }
+}
+
+# 中继业务质量探测（与 am.i.mullvad.net 身份/防泄漏检查解耦）：
+# 仅在「中性境外端点不可达」或「chatgpt.com/backend-api/codex/models 与 api.openai.com/v1/models 同时传输层失败/超时」时判退化。
+function Test-RelayHealth {
+    param([string]$ProxyUrl = 'http://127.0.0.1:7890', [int]$TimeoutSec = 6)
+    $neutral = Test-EndpointTransport -Url 'https://www.google.com/generate_204' -ProxyUrl $ProxyUrl -TimeoutSec $TimeoutSec
+    if ($neutral.Aborted) { return @{ Healthy = $true; Aborted = $true; Summary = 'aborted' } }
+    $codex = Test-EndpointTransport -Url 'https://chatgpt.com/backend-api/codex/models' -ProxyUrl $ProxyUrl -TimeoutSec $TimeoutSec
+    if ($codex.Aborted) { return @{ Healthy = $true; Aborted = $true; Summary = 'aborted' } }
+    $parts = @(
+        ("google_204=$($neutral.Detail)/$($neutral.ElapsedMs)ms"),
+        ("codex_models=$($codex.Detail)/$($codex.ElapsedMs)ms")
+    )
+    $openaiFailed = $false
+    if (-not $codex.Reachable) {
+        $openai = Test-EndpointTransport -Url 'https://api.openai.com/v1/models' -ProxyUrl $ProxyUrl -TimeoutSec $TimeoutSec
+        if ($openai.Aborted) { return @{ Healthy = $true; Aborted = $true; Summary = 'aborted' } }
+        $parts += "openai_models=$($openai.Detail)/$($openai.ElapsedMs)ms"
+        if (-not $openai.Reachable) { $openaiFailed = $true }
+    }
+    $healthy = ($neutral.Reachable -and (-not $openaiFailed))
+    return @{ Healthy = $healthy; Aborted = $false; Summary = ($parts -join ', ') }
+}
+
 # 矫正已备份的物理出口和 Mullvad 网卡 DNS（保持 127.0.0.1，避免 Mullvad 重连把低跃点网卡改回 10.64.0.1 导致国内排除软件解析到海外 CDN）；保留 Tailscale 自己的 DNS。
 # 注：bridge.yaml 自带独立 DNS（10.64.0.1），不受 Windows Mullvad 网卡 DNS 影响。
 function Repair-Dns {
@@ -258,7 +313,7 @@ try {
         exit 0
     }
 
-    L '守夜人 v6.4 启动（30s 巡检 / 1s 响应停止 / 单实例锁 / 身份文件含创建时间 / 任务计划托管）'
+    L '守夜人 v6.5 启动（30s 巡检 / 1s 响应停止 / 单实例锁 / 身份文件含创建时间 / 慢中继业务探测）'
     # 身份文件：pid + 进程创建时间。只记 pid 会把"系统后来把同一 pid 分给别人"当成守夜人。
     try {
         $pd = Split-Path -Parent $IdentFile
@@ -270,8 +325,10 @@ try {
     $deadCount = 0
     $lastRevive = [datetime]::MinValue
     $lastReconnect = [datetime]::MinValue
+    $lastSlowReconnect = [datetime]::MinValue
     $dataFailures = 0
     $mainOnlyFailures = 0
+    $relaySlowCount = 0
     $round = 0
 
     while ($true) {
@@ -285,7 +342,7 @@ try {
                     Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Name ProxyEnable -Value 0 -Type DWord
                     L ('SSID=' + $ssid + ' 属禁用网络 -> 只关系统代理，不做任何恢复动作')
                 }
-                $deadCount = $dataFailures = $mainOnlyFailures = $round = 0
+                $deadCount = $dataFailures = $mainOnlyFailures = $relaySlowCount = $round = 0
                 if (-not (Wait-Tick 30)) { L '收到停止标记（等待期间）-> 退出'; break }
                 continue
             }
@@ -298,7 +355,7 @@ try {
 
             if (-not ($mainOk -and $bridgeOk)) {
                 $deadCount++
-                $dataFailures = $mainOnlyFailures = $round = 0
+                $dataFailures = $mainOnlyFailures = $relaySlowCount = $round = 0
                 L "[WARN] 代理异常第 $deadCount 轮：mihomo/7890=$mainOk，mihomo-bridge/17891=$bridgeOk"
                 if ($pe -eq 1) {
                     Set-ItemProperty -Path $key -Name ProxyEnable -Value 0 -Type DWord
@@ -345,7 +402,7 @@ try {
                         }
                     }
                     if ($mainOnly) {
-                        $dataFailures = $round = 0
+                        $dataFailures = $relaySlowCount = $round = 0
                         $mainOnlyFailures++
                         L "[WARN] 17891 出口正常，仅 7890 连续异常 $mainOnlyFailures 轮"
                         if ($mainOnlyFailures -ge 2) {
@@ -369,8 +426,35 @@ try {
                             }
                             finally { Exit-Lock $lk }
                         }
+                        # 每 4 轮（约 2 分钟）或上轮刚发现中继退化时，做一次低开销中性+Codex传输层健康探测（不持锁执行网络 IO）
+                        if (($round % 4 -eq 2 -or $relaySlowCount -gt 0) -and -not (Test-StopRequested)) {
+                            $rh = Test-RelayHealth
+                            if ($rh.Aborted -or (Test-StopRequested)) { break }
+                            if ($rh.Healthy) {
+                                if ($relaySlowCount -gt 0) { L ('中继业务健康恢复：' + $rh.Summary) }
+                                $relaySlowCount = 0
+                            } else {
+                                $relaySlowCount++
+                                L ("[WARN] 出口身份正常但中继业务/境外探测异常第 $relaySlowCount 轮：" + $rh.Summary)
+                                if ($relaySlowCount -ge 2 -and ((Get-Date) - $lastSlowReconnect).TotalSeconds -ge 300 -and ((Get-Date) - $lastReconnect).TotalSeconds -ge 120) {
+                                    $lk = Enter-Lock 0
+                                    if ($lk) {
+                                        try {
+                                            if (-not (Test-BlockedSsid (Get-Ssid)) -and -not (Test-StopRequested)) {
+                                                L '中继业务探测连续异常 -> mullvad reconnect（超时 10s，冷却 300s）'
+                                                $lastSlowReconnect = Get-Date
+                                                $lastReconnect = $lastSlowReconnect
+                                                $relaySlowCount = $round = 0
+                                                $result = Invoke-GuardCli 'reconnect'
+                                                if ($result.Code -ne 0) { L ('[WARN] 慢中继重连失败 rc=' + $result.Code) }
+                                            }
+                                        } finally { Exit-Lock $lk }
+                                    }
+                                }
+                            }
+                        }
                     } else {
-                        $mainOnlyFailures = 0
+                        $mainOnlyFailures = $relaySlowCount = 0
                         $dataFailures++
                         $round = 0
                         L "[WARN] Mullvad 显示 Connected，数据面连续失败 $dataFailures 轮"
@@ -390,7 +474,7 @@ try {
                         }
                     }
                 } else {
-                    $dataFailures = $mainOnlyFailures = $round = 0
+                    $dataFailures = $mainOnlyFailures = $relaySlowCount = $round = 0
                     if ($rc -eq 0 -and $stText -match '^(Disconnected|Disconnecting|Connecting|Blocked)(?:\s|$)') {
                         if ($pe -eq 1 -and $Matches[1] -in @('Disconnected','Blocked')) {
                             Set-ItemProperty -Path $key -Name ProxyEnable -Value 0 -Type DWord
@@ -404,7 +488,7 @@ try {
                 }
             }
         } catch {
-            $deadCount = $dataFailures = $mainOnlyFailures = $round = 0
+            $deadCount = $dataFailures = $mainOnlyFailures = $relaySlowCount = $round = 0
             L ('巡检异常：' + $_.Exception.Message)
         }
         if (-not (Wait-Tick 30)) { L '收到停止标记（等待期间）-> 退出'; break }

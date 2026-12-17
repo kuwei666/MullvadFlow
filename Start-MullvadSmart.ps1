@@ -1203,6 +1203,32 @@ function Test-Exits {
             Write-Err2 ("国内：{0,-30} ERR {1:N2}s {2}" -f $u, $s2.Elapsed.TotalSeconds, $_.Exception.Message)
         }
     }
+    # 境外/Codex 业务可达性与延迟自检：只看是否收到 HTTP 状态码，绝不据此把 $allMullvad 置否
+    foreach ($biz in @(
+        @{ Url = 'https://www.google.com/generate_204';          Label = '境外中性' },
+        @{ Url = 'https://chatgpt.com/backend-api/codex/models'; Label = 'Codex 模型' },
+        @{ Url = 'https://api.openai.com/v1/models';             Label = 'OpenAI API' }
+    )) {
+        $c = $null
+        $r = $null
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            $c = New-ProxyHttpClient -Address $ProxyAddr -TimeoutSec 8 -ExitCheck
+            $r = $c.GetAsync($biz.Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+            $sw.Stop()
+            $code = [int]$r.StatusCode
+            $line = "境外/Codex：{0}  HTTP {1}  {2:N2}s" -f $biz.Label, $code, $sw.Elapsed.TotalSeconds
+            if ($sw.Elapsed.TotalSeconds -le 4.0) { Write-Ok $line }
+            else { Write-Warn2 ($line + '  -- 当前 Mullvad 中继较慢，建议 mullvad reconnect 换节点') }
+        } catch {
+            $sw.Stop()
+            $baseMsg = $_.Exception.GetBaseException().Message
+            Write-Warn2 ("境外/Codex：{0}  {1:N2}s  {2}  -- 当前中继到该端点异常，守夜人将在后台继续监测并自动换节点" -f $biz.Label, $sw.Elapsed.TotalSeconds, $baseMsg)
+        } finally {
+            if ($r) { $r.Dispose() }
+            if ($c) { $c.Dispose() }
+        }
+    }
     if (-not (Test-ExitConcurrency -Url $url)) { $allMullvad = $false }
     return $allMullvad
 }
