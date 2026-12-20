@@ -17,6 +17,8 @@ param(
     [switch]$FullExit,
     [switch]$Status,
     [switch]$ExcludeCnApps,
+    [switch]$NoDirectApps,
+    [string]$DirectAppsFile = '',
     [switch]$NoSystemProxy,
     [switch]$NoSystemDns,
     [switch]$SystemDns,
@@ -39,6 +41,8 @@ $LogDir     = Join-Path $Root 'logs'
 $StateDir   = Join-Path $Root 'state'
 $DnsBackup  = Join-Path $StateDir 'dns-backup.json'
 $CnAppList  = Join-Path $Root 'cn-apps.txt'
+$GameAppScript = Join-Path $Root 'Get-GameAppList.ps1'
+$DefaultDirectAppsFile = Join-Path $Root 'direct-apps.txt'
 $CleanupScript = Join-Path $Root 'Clear-Cache.ps1'
 $Mullvad    = 'C:\Program Files\Mullvad VPN\resources\mullvad.exe'
 $ProxyAddr  = '127.0.0.1:7890'
@@ -396,6 +400,79 @@ function Get-ExcludedApps {
     return $res
 }
 
+function Read-DirectAppListFile {
+    param([string]$FilePath)
+    $out = @()
+    if ([string]::IsNullOrWhiteSpace($FilePath) -or -not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return $out }
+    foreach ($line in (Get-Content -LiteralPath $FilePath -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+        $t = $line.Trim()
+        if ([string]::IsNullOrWhiteSpace($t) -or $t.StartsWith('#')) { continue }
+        $out += $t
+    }
+    return $out
+}
+
+function Resolve-SafeDirectAppPaths {
+    param([string[]]$Candidates)
+    $corePrefix = ([IO.Path]::GetFullPath($Core).TrimEnd('\') + '\')
+    $bridgeFull = [IO.Path]::GetFullPath($ExeBridge)
+    $mainFull   = [IO.Path]::GetFullPath($ExeMain)
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $safe = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($raw in @($Candidates)) {
+        if ([string]::IsNullOrWhiteSpace($raw)) { continue }
+        $t = $raw.Trim().Trim('"')
+        if ([string]::IsNullOrWhiteSpace($t) -or $t.StartsWith('#')) { continue }
+        $t = [Environment]::ExpandEnvironmentVariables($t)
+        if ($t -match '[\*\?]') { continue }
+        if ($t -notmatch '^[A-Za-z]:\\') { continue }
+        if ($t -notmatch '(?i)\.exe$') { continue }
+        if (-not (Test-Path -LiteralPath $t -PathType Leaf)) { continue }
+        try {
+            $full = [IO.Path]::GetFullPath($t)
+            if ($full -match '^[a-z]:\\') { $full = $full.Substring(0, 1).ToUpperInvariant() + $full.Substring(1) }
+            $attr = [IO.File]::GetAttributes($full)
+            if (($attr -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        } catch { continue }
+        $leaf = [IO.Path]::GetFileName($full)
+        if ($full -ieq $bridgeFull -or $full -ieq $mainFull) { continue }
+        if ($leaf -imatch '^mihomo') { continue }
+        if ($full.StartsWith($corePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($seen.Add($full)) { $safe.Add($full) }
+    }
+    return @($safe)
+}
+
+function Add-SplitTunnelAppBatch {
+    param([string[]]$Paths, [string]$Label)
+    $safe = @(Resolve-SafeDirectAppPaths -Candidates $Paths)
+    if ($safe.Count -eq 0) { return }
+    $cur = @(Get-ExcludedApps -RequireEnabled)
+    $curSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($c in $cur) { [void]$curSet.Add($c) }
+    $add = @($safe | Where-Object { -not $curSet.Contains($_) })
+    if ($add.Count -eq 0) {
+        Write-Ok "$Label 均已在排除名单（共 $($safe.Count) 项）"
+    } else {
+        foreach ($p in $add) {
+            & $Mullvad split-tunnel app add $p 2>&1 | Out-Null
+        }
+        $after = @(Get-ExcludedApps -RequireEnabled)
+        $afterSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($a in $after) { [void]$afterSet.Add($a) }
+        $miss = @($add | Where-Object { -not $afterSet.Contains($_) })
+        Write-Ok "$Label 排除：新增 $($add.Count - $miss.Count) 个（合计 $($safe.Count) 项）"
+        if ($miss.Count -gt 0) { Write-Warn2 ("这几个没加上：" + ($miss -join '; ')) }
+    }
+    $cs2Targets = @($safe | Where-Object { [IO.Path]::GetFileName($_) -ieq 'cs2.exe' })
+    if ($cs2Targets.Count -gt 0) {
+        $check = @(Get-ExcludedApps -RequireEnabled)
+        $cs2Ok = @($cs2Targets | Where-Object { $t = $_; @($check | Where-Object { $_ -ieq $t }).Count -gt 0 })
+        if ($cs2Ok.Count -eq $cs2Targets.Count) { Write-Ok ('已确认 CS2 直连排除：' + ($cs2Ok -join '; ')) }
+        else { Write-Warn2 '检测到已安装 cs2.exe 但未能确认加入 Mullvad 排除名单' }
+    }
+}
+
 function Ensure-SplitTunnel {
     $enabled = '(?m)^\s*Split tunneling state:\s*on\s*$'
     $state = (& $Mullvad split-tunnel get 2>&1 | Out-String)
@@ -409,38 +486,52 @@ function Ensure-SplitTunnel {
         Write-Ok '已确认拆分隧道开启'
     }
     $ex = @(Get-ExcludedApps -RequireEnabled)
-    if ($ex -notcontains $ExeMain) {
+    if (@($ex | Where-Object { $_ -ieq $ExeMain }).Count -eq 0) {
         & $Mullvad split-tunnel app add $ExeMain 2>&1 | Out-Null
         $ex = @(Get-ExcludedApps -RequireEnabled)
-        if ($ex -notcontains $ExeMain) { throw "主实例加入排除失败，停止启动：$ExeMain" }
+        if (@($ex | Where-Object { $_ -ieq $ExeMain }).Count -eq 0) { throw "主实例加入排除失败，停止启动：$ExeMain" }
     }
-    if ($ex -contains $ExeBridge) {
+    if (@($ex | Where-Object { $_ -ieq $ExeBridge }).Count -gt 0) {
         & $Mullvad split-tunnel app remove $ExeBridge 2>&1 | Out-Null
         $ex = @(Get-ExcludedApps -RequireEnabled)
-        if ($ex -contains $ExeBridge -or $ex -notcontains $ExeMain) {
+        if (@($ex | Where-Object { $_ -ieq $ExeBridge }).Count -gt 0 -or @($ex | Where-Object { $_ -ieq $ExeMain }).Count -eq 0) {
             throw '移除桥实例排除后复核失败，停止启动双实例'
         }
     }
     Write-Ok '已确认主实例被排除，桥实例走 Mullvad 隧道'
 
+    if (-not $NoDirectApps) {
+        $directCandidates = @()
+        if (Test-Path -LiteralPath $GameAppScript -PathType Leaf) {
+            try { $directCandidates += @(& $GameAppScript -Quiet 2>$null | Where-Object { $_ -is [string] }) }
+            catch { Write-Warn2 ('自动发现游戏程序失败：' + $_.Exception.Message) }
+        }
+        $df = if (-not [string]::IsNullOrWhiteSpace($DirectAppsFile)) { $DirectAppsFile } else { $DefaultDirectAppsFile }
+        if (Test-Path -LiteralPath $df -PathType Leaf) {
+            $directCandidates += @(Read-DirectAppListFile -FilePath $df)
+        }
+        Add-SplitTunnelAppBatch -Paths $directCandidates -Label '游戏/直连应用(Steam/CS2/MC)'
+    } else {
+        Write-Warn2 '按 -NoDirectApps 跳过游戏/直连应用自动排除'
+    }
+
     if ($ExcludeCnApps) {
-        if (-not (Test-Path $CnAppList)) { Write-Warn2 "没有 $CnAppList，跳过国内软件排除"; return }
-        $paths = @()
-        foreach ($line in (Get-Content $CnAppList -Encoding UTF8)) {
-            $t = $line.Trim()
-            if ($t -ine $ExeBridge -and $t -match '^[A-Za-z]:\\' -and (Test-Path $t)) { $paths += $t }
+        if (-not (Test-Path -LiteralPath $CnAppList -PathType Leaf)) {
+            Write-Warn2 "没有 $CnAppList，跳过国内软件排除"
+        } else {
+            $cnCandidates = @(Read-DirectAppListFile -FilePath $CnAppList)
+            Add-SplitTunnelAppBatch -Paths $cnCandidates -Label '国内软件'
         }
-        $paths = $paths | Select-Object -Unique
-        $cur = Get-ExcludedApps
-        $add = @($paths | Where-Object { $c = $_; -not ($cur | Where-Object { $_ -ieq $c }) })
-        if ($add.Count -eq 0) { Write-Ok '国内软件都已在排除名单'; return }
-        foreach ($p in $add) {
-            & $Mullvad split-tunnel app add $p 2>&1 | Out-Null
-        }
-        $after = Get-ExcludedApps
-        $miss = @($add | Where-Object { $c = $_; -not ($after | Where-Object { $_ -ieq $c }) })
-        Write-Ok "国内软件排除：新增 $($add.Count - $miss.Count) 个"
-        if ($miss.Count -gt 0) { Write-Warn2 ("这几个没加上：" + ($miss -join '; ')) }
+    }
+
+    # 最终安全不变量复核：主实例必须在列，桥实例绝不在列
+    $final = @(Get-ExcludedApps -RequireEnabled)
+    if (@($final | Where-Object { $_ -ieq $ExeBridge }).Count -gt 0) {
+        & $Mullvad split-tunnel app remove $ExeBridge 2>&1 | Out-Null
+        $final = @(Get-ExcludedApps -RequireEnabled)
+    }
+    if (@($final | Where-Object { $_ -ieq $ExeMain }).Count -eq 0 -or @($final | Where-Object { $_ -ieq $ExeBridge }).Count -gt 0) {
+        throw '拆分隧道最终安全复核失败（主实例未排除或桥实例被误排除），停止启动双实例'
     }
 }
 
@@ -1300,6 +1391,8 @@ if (-not $isAdmin) {
     if ($Stop) { $argList += '-Stop' }
     if ($FullExit) { $argList += '-FullExit' }
     if ($ExcludeCnApps) { $argList += '-ExcludeCnApps' }
+    if ($NoDirectApps) { $argList += '-NoDirectApps' }
+    if (-not [string]::IsNullOrWhiteSpace($DirectAppsFile)) { $argList += '-DirectAppsFile'; $argList += $DirectAppsFile }
     if ($NoSystemProxy) { $argList += '-NoSystemProxy' }
     if ($NoSystemDns) { $argList += '-NoSystemDns' }
     if ($NoCleanup) { $argList += '-NoCleanup' }

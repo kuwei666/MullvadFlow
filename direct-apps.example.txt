@@ -1,0 +1,28 @@
+﻿# 每行一个绝对 .exe 路径（支持 %APPDATA% 等环境变量，# 开头为注释）
+# 用途：Mullvad 按应用分流直连的补充清单，适合放 Get-GameAppList.ps1 动态发现不到的
+#       专用启动器、完美世界竞技平台、指定 JDK 等。请按本机实际安装位置修改示例路径。
+
+# ---- Steam 客户端 ----
+# C:\Program Files (x86)\Steam\steam.exe
+# C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe
+# C:\Program Files (x86)\Steam\bin\SteamService.exe
+# C:\Program Files (x86)\Steam\gameoverlayui.exe
+# C:\Program Files (x86)\Steam\gameoverlayui64.exe
+# C:\Program Files (x86)\Steam\streaming_client.exe
+
+# ---- CS2 ----
+# C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe
+# C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\bin\legacy\csgo_legacy_app.exe
+
+# ---- Minecraft Java 运行时（官方 / PCL 等）----
+# %APPDATA%\.minecraft\runtime\java-runtime-gamma\bin\java.exe
+# %APPDATA%\.minecraft\runtime\java-runtime-gamma\bin\javaw.exe
+
+# ---- Minecraft 启动器 / 网易我的世界 ----
+# C:\Games\Minecraft\Plain Craft Launcher 2.exe
+# C:\Games\Minecraft\HMCL-3.5.3.exe
+# C:\Games\Minecraft\Minecraft.Windows.exe
+
+# ---- 专用 JDK（脚本不会自动扫描系统或共享 JDK，需要时在此手动添加）----
+# C:\Program Files\Java\jdk-17\bin\java.exe
+# C:\Program Files\Java\jdk-17\bin\javaw.exe

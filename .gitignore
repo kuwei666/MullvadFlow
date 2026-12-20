@@ -19,6 +19,7 @@ lib/*.dll
 
 # User-specific lists & configs
 cn-apps.txt
+direct-apps.txt
 config/blocked-ssids.txt
 
 # Temp & OS files

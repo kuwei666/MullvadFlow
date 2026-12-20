@@ -70,6 +70,12 @@ dns:
     "+.msftconnecttest.com,+.msftncsi.com,+.deepseek.com,+.deepseeksvc.com,cn.bing.com,+.cn":
       - https://223.5.5.5/dns-query
       - https://120.53.53.53/dns-query
+    "geosite:steam,mojang":
+      - https://223.5.5.5/dns-query
+      - https://120.53.53.53/dns-query
+    "+.steampowered.com,+.steamstatic.com,+.steamcontent.com,+.steamcommunity.com,+.steamusercontent.com,+.steamserver.net,+.steamgames.com,+.steam-chat.com,+.steam-api.com,+.steamchina.com,+.s.team,+.valve.net,+.valvesoftware.com,+.counter-strike.net,+.csgo.com.cn,+.wmsjsteam.com,+.minecraft.net,+.minecraftservices.com,+.minecraft-services.net,+.minecraftusercontent.com,+.minecraftshop.com,+.mojang.com,+.xboxlive.com,+.xboxlive.cn,+.xboxservices.com,login.live.com,+.mc.163.com,+.minecraft.163.com,+.mc.netease.com,+.modrinth.com,+.curseforge.com,+.curseforgecdn.com,+.forgecdn.net,+.bangbang93.com,+.fabricmc.net,+.minecraftforge.net,+.neoforged.net,+.quiltmc.org,+.optifine.net,+.hmcl.net,+.mcmod.cn":
+      - https://223.5.5.5/dns-query
+      - https://120.53.53.53/dns-query
     "geosite:cn,private":
       - https://223.5.5.5/dns-query
       - https://120.53.53.53/dns-query
@@ -143,6 +149,56 @@ rules:
   - DOMAIN-SUFFIX,googleusercontent.com,PROXY
   - DOMAIN-SUFFIX,github.com,PROXY
   - DOMAIN-SUFFIX,githubusercontent.com,PROXY
+
+  # ---------- Steam / Valve / CS2：默认本地直连 ----------
+  # 如在大陆网络下 Steam 社区/创意工坊页面打不开，可取消下面两行注释（并同步在上方 nameserver-policy 中将 steamcommunity.com/steamusercontent.com 改走 PROXY DoH）：
+  # - DOMAIN-SUFFIX,steamcommunity.com,PROXY
+  # - DOMAIN-SUFFIX,steamusercontent.com,PROXY
+  - GEOSITE,steam,DIRECT
+  - DOMAIN-SUFFIX,steampowered.com,DIRECT
+  - DOMAIN-SUFFIX,steamstatic.com,DIRECT
+  - DOMAIN-SUFFIX,steamcontent.com,DIRECT
+  - DOMAIN-SUFFIX,steamcommunity.com,DIRECT
+  - DOMAIN-SUFFIX,steamusercontent.com,DIRECT
+  - DOMAIN-SUFFIX,steamserver.net,DIRECT
+  - DOMAIN-SUFFIX,steamgames.com,DIRECT
+  - DOMAIN-SUFFIX,steam-chat.com,DIRECT
+  - DOMAIN-SUFFIX,steam-api.com,DIRECT
+  - DOMAIN-SUFFIX,steamchina.com,DIRECT
+  - DOMAIN-SUFFIX,s.team,DIRECT
+  - DOMAIN-SUFFIX,valve.net,DIRECT
+  - DOMAIN-SUFFIX,valvesoftware.com,DIRECT
+  - DOMAIN-SUFFIX,counter-strike.net,DIRECT
+  - DOMAIN-SUFFIX,csgo.com.cn,DIRECT
+  - DOMAIN-SUFFIX,wmsjsteam.com,DIRECT
+
+  # ---------- Minecraft / Mojang / 网易我的世界 / 模组源：默认本地直连 ----------
+  - GEOSITE,mojang,DIRECT
+  - DOMAIN-SUFFIX,minecraft.net,DIRECT
+  - DOMAIN-SUFFIX,minecraftservices.com,DIRECT
+  - DOMAIN-SUFFIX,minecraft-services.net,DIRECT
+  - DOMAIN-SUFFIX,minecraftusercontent.com,DIRECT
+  - DOMAIN-SUFFIX,minecraftshop.com,DIRECT
+  - DOMAIN-SUFFIX,mojang.com,DIRECT
+  - DOMAIN-SUFFIX,xboxlive.com,DIRECT
+  - DOMAIN-SUFFIX,xboxlive.cn,DIRECT
+  - DOMAIN-SUFFIX,xboxservices.com,DIRECT
+  - DOMAIN,login.live.com,DIRECT
+  - DOMAIN-SUFFIX,mc.163.com,DIRECT
+  - DOMAIN-SUFFIX,minecraft.163.com,DIRECT
+  - DOMAIN-SUFFIX,mc.netease.com,DIRECT
+  - DOMAIN-SUFFIX,modrinth.com,DIRECT
+  - DOMAIN-SUFFIX,curseforge.com,DIRECT
+  - DOMAIN-SUFFIX,curseforgecdn.com,DIRECT
+  - DOMAIN-SUFFIX,forgecdn.net,DIRECT
+  - DOMAIN-SUFFIX,bangbang93.com,DIRECT
+  - DOMAIN-SUFFIX,fabricmc.net,DIRECT
+  - DOMAIN-SUFFIX,minecraftforge.net,DIRECT
+  - DOMAIN-SUFFIX,neoforged.net,DIRECT
+  - DOMAIN-SUFFIX,quiltmc.org,DIRECT
+  - DOMAIN-SUFFIX,optifine.net,DIRECT
+  - DOMAIN-SUFFIX,hmcl.net,DIRECT
+  - DOMAIN-SUFFIX,mcmod.cn,DIRECT
 
   # ---------- 国内：直连 ----------
   - GEOSITE,cn,DIRECT
