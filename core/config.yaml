@@ -73,7 +73,7 @@ dns:
     "geosite:steam,mojang":
       - https://223.5.5.5/dns-query
       - https://120.53.53.53/dns-query
-    "+.steampowered.com,+.steamstatic.com,+.steamcontent.com,+.steamcommunity.com,+.steamusercontent.com,+.steamserver.net,+.steamgames.com,+.steam-chat.com,+.steam-api.com,+.steamchina.com,+.s.team,+.valve.net,+.valvesoftware.com,+.counter-strike.net,+.csgo.com.cn,+.wmsjsteam.com,+.minecraft.net,+.minecraftservices.com,+.minecraft-services.net,+.minecraftusercontent.com,+.minecraftshop.com,+.mojang.com,+.xboxlive.com,+.xboxlive.cn,+.xboxservices.com,login.live.com,+.mc.163.com,+.minecraft.163.com,+.mc.netease.com,+.modrinth.com,+.curseforge.com,+.curseforgecdn.com,+.forgecdn.net,+.bangbang93.com,+.fabricmc.net,+.minecraftforge.net,+.neoforged.net,+.quiltmc.org,+.optifine.net,+.hmcl.net,+.mcmod.cn":
+    "+.steampowered.com,+.steamstatic.com,+.steamcontent.com,+.steamcommunity.com,+.steamusercontent.com,+.steamserver.net,+.steamgames.com,+.steam-chat.com,+.steam-api.com,+.steamchina.com,+.s.team,+.valve.net,+.valvesoftware.com,+.counter-strike.net,+.csgo.com.cn,+.wmsjsteam.com,+.minecraft.net,+.minecraftservices.com,+.minecraft-services.net,+.minecraftusercontent.com,+.minecraftshop.com,+.mojang.com,+.xboxlive.com,+.xboxlive.cn,+.xboxservices.com,login.live.com,+.mc.163.com,+.minecraft.163.com,+.mc.netease.com,+.mcimirror.top,+.pcl2.aoe.top,+.littleskin.cn,+.crafatar.com,+.mc-heads.net,+.minotar.net,+.skin.prinzeugen.net,+.yushi.moe,+.modrinth.com,+.curseforge.com,+.curseforgecdn.com,+.forgecdn.net,+.bangbang93.com,+.fabricmc.net,+.minecraftforge.net,+.neoforged.net,+.quiltmc.org,+.optifine.net,+.hmcl.net,+.mcmod.cn":
       - https://223.5.5.5/dns-query
       - https://120.53.53.53/dns-query
     "geosite:cn,private":
@@ -187,6 +187,14 @@ rules:
   - DOMAIN-SUFFIX,mc.163.com,DIRECT
   - DOMAIN-SUFFIX,minecraft.163.com,DIRECT
   - DOMAIN-SUFFIX,mc.netease.com,DIRECT
+  - DOMAIN-SUFFIX,mcimirror.top,DIRECT
+  - DOMAIN-SUFFIX,pcl2.aoe.top,DIRECT
+  - DOMAIN-SUFFIX,littleskin.cn,DIRECT
+  - DOMAIN-SUFFIX,crafatar.com,DIRECT
+  - DOMAIN-SUFFIX,mc-heads.net,DIRECT
+  - DOMAIN-SUFFIX,minotar.net,DIRECT
+  - DOMAIN-SUFFIX,skin.prinzeugen.net,DIRECT
+  - DOMAIN-SUFFIX,yushi.moe,DIRECT
   - DOMAIN-SUFFIX,modrinth.com,DIRECT
   - DOMAIN-SUFFIX,curseforge.com,DIRECT
   - DOMAIN-SUFFIX,curseforgecdn.com,DIRECT

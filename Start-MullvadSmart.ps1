@@ -533,6 +533,32 @@ function Ensure-SplitTunnel {
     if (@($final | Where-Object { $_ -ieq $ExeMain }).Count -eq 0 -or @($final | Where-Object { $_ -ieq $ExeBridge }).Count -gt 0) {
         throw '拆分隧道最终安全复核失败（主实例未排除或桥实例被误排除），停止启动双实例'
     }
+
+    # Mullvad Windows 拆分隧道在 IPv6 关闭时会用 WFP 拒绝被排除 Java 进程的双栈 AF_INET6 套接字（WSAEACCES Permission denied），
+    # 导致 Minecraft 皮肤（textures.minecraft.net）、正版验证与联机全部失败。自动为用户级 _JAVA_OPTIONS 补齐 -Djava.net.preferIPv4Stack=true。
+    if (-not $NoDirectApps) {
+        $hasExcludedJava = @($final | Where-Object { [IO.Path]::GetFileName($_) -imatch '^javaw?\.exe$' }).Count -gt 0
+        if ($hasExcludedJava) { Ensure-JavaIpv4Stack }
+    }
+}
+
+function Ensure-JavaIpv4Stack {
+    $flag = '-Djava.net.preferIPv4Stack=true'
+    try {
+        $cur = [Environment]::GetEnvironmentVariable('_JAVA_OPTIONS', 'User')
+        if ([string]::IsNullOrWhiteSpace($cur)) {
+            [Environment]::SetEnvironmentVariable('_JAVA_OPTIONS', $flag, 'User')
+            Write-Ok "已设置用户环境变量 _JAVA_OPTIONS=$flag（修复 Mullvad 分流下 Minecraft Java 皮肤/联机 Permission denied）"
+        } elseif ($cur -notmatch '(?i)(?:^|\s)-Djava\.net\.preferIPv4Stack=') {
+            $next = ($cur.Trim() + ' ' + $flag).Trim()
+            [Environment]::SetEnvironmentVariable('_JAVA_OPTIONS', $next, 'User')
+            Write-Ok "已向用户环境变量 _JAVA_OPTIONS 追加 $flag（修复 Mullvad 分流下 Minecraft Java 皮肤/联机 Permission denied）"
+        } else {
+            Write-Ok '已确认用户环境变量 _JAVA_OPTIONS 含 IPv4 栈优先参数（Minecraft Java 兼容就绪）'
+        }
+    } catch {
+        Write-Warn2 ('配置 _JAVA_OPTIONS 失败：' + $_.Exception.Message)
+    }
 }
 
 # 本安装目录下的守夜人进程：同时覆盖 powershell.exe / pwsh.exe，
